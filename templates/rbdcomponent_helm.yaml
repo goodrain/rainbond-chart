@@ -86,6 +86,16 @@ items:
     replicas: {{ .Values.Cluster.replicas }}
     priorityComponent: true
 
+{{- if .Values.mqRetention.enabled }}
+- apiVersion: rainbond.io/v1alpha1
+  kind: RbdComponent
+  metadata:
+{{ toYaml .Values.mqRetention.componentMetadata | indent 4 }}
+    name: rbd-mq
+    namespace: {{ .Release.Namespace }}
+  spec:
+{{ toYaml .Values.mqRetention.componentSpec | indent 4 }}
+{{- else }}
 - apiVersion: rainbond.io/v1alpha1
   kind: RbdComponent
   metadata:
@@ -100,6 +110,7 @@ items:
     imagePullPolicy: {{ .Values.Cluster.imagePullPolicy }}
     replicas: 1
     priorityComponent: true
+{{- end }}
 
 - apiVersion: rainbond.io/v1alpha1
   kind: RbdComponent
@@ -152,7 +163,7 @@ items:
       hostPath:
         path: {{ include "rainbond.containerdRuntimePath" . }}
         type: Directory
-    image: {{ .Values.Cluster.rainbondImageRepository }}/rbd-chaos:{{ .Values.Cluster.installVersion }}
+    image: {{ default (printf "%s/rbd-chaos:%s" .Values.Cluster.rainbondImageRepository .Values.Cluster.installVersion) .Values.Component.rbd_chaos.image | quote }}
     imagePullPolicy: {{ .Values.Cluster.imagePullPolicy }}
     replicas: {{ .Values.Cluster.replicas }}
     priorityComponent: true
@@ -167,7 +178,7 @@ items:
     name: rbd-worker
     namespace: {{ .Release.Namespace }}
   spec:
-    image: {{ .Values.Cluster.rainbondImageRepository }}/rbd-worker:{{ .Values.Cluster.installVersion }}
+    image: {{ default (printf "%s/rbd-worker:%s" .Values.Cluster.rainbondImageRepository .Values.Cluster.installVersion) .Values.Component.rbd_worker.image | quote }}
     imagePullPolicy: {{ .Values.Cluster.imagePullPolicy }}
     replicas: {{ .Values.Cluster.replicas }}
     priorityComponent: true
@@ -198,7 +209,7 @@ items:
         - key: key
           path: key
 {{- end }}
-    image: {{ .Values.Cluster.rainbondImageRepository }}/rbd-api:{{ .Values.Cluster.installVersion }}
+    image: {{ default (printf "%s/rbd-api:%s" .Values.Cluster.rainbondImageRepository .Values.Cluster.installVersion) .Values.Component.rbd_api.image | quote }}
     imagePullPolicy: {{ .Values.Cluster.imagePullPolicy }}
     replicas: {{ .Values.Cluster.replicas }}
     priorityComponent: true
@@ -245,7 +256,7 @@ items:
         - key: console.json
           path: console.json
 {{- end }}
-    image: {{ .Values.Cluster.rainbondImageRepository }}/rainbond:{{ .Values.Cluster.installVersion }}
+    image: {{ default (printf "%s/rainbond:%s" .Values.Cluster.rainbondImageRepository .Values.Cluster.installVersion) .Values.Component.rbd_app_ui.image | quote }}
     imagePullPolicy: {{ .Values.Cluster.imagePullPolicy }}
     replicas: 1
     priorityComponent: false

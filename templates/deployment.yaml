@@ -7,6 +7,7 @@
 # 
 #############################################
 
+{{- include "rainbond.validateMQRetention" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -21,6 +22,11 @@ spec:
     matchLabels:
       control-plane: {{ .Values.operator.name }}
   replicas: 1
+  {{- if .Values.mqRetention.enabled }}
+  strategy:
+    type: Recreate
+    rollingUpdate: null
+  {{- end }}
   template:
     metadata:
       labels:
@@ -61,6 +67,10 @@ spec:
             value: {{ .Release.Namespace }}
           - name: RAINBOND_IMAGE_REPOSITORY
             value: {{ .Values.Cluster.rainbondImageRepository }}
+          {{- if .Values.mqRetention.enabled }}
+          - name: MQ_RETENTION_CONFIG
+            value: {{ include "rainbond.mqRetentionConfig" . | quote }}
+          {{- end }}
           {{- if .Values.offlineUpgrade.enabled }}
           - name: OFFLINE_UPGRADE_ENABLED
             value: "true"
@@ -86,7 +96,7 @@ spec:
           {{- if .Values.operator.env }}
 {{ toYaml .Values.operator.env | indent 10 }}
           {{- end }}
-          image: {{ .Values.Cluster.rainbondImageRepository }}/rainbond-operator:{{ .Values.Cluster.installVersion }}
+          image: {{ default (printf "%s/rainbond-operator:%s" .Values.Cluster.rainbondImageRepository .Values.Cluster.installVersion) .Values.operator.image | quote }}
           imagePullPolicy: {{ .Values.Cluster.imagePullPolicy }}
           name: {{ .Values.operator.name }}
           securityContext:
