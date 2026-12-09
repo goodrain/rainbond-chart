@@ -61,6 +61,28 @@ spec:
             value: {{ .Release.Namespace }}
           - name: RAINBOND_IMAGE_REPOSITORY
             value: {{ .Values.Cluster.rainbondImageRepository }}
+          {{- if .Values.offlineUpgrade.enabled }}
+          - name: OFFLINE_UPGRADE_ENABLED
+            value: "true"
+          - name: OFFLINE_UPGRADE_STORAGE_REQUEST
+            value: {{ .Values.offlineUpgrade.storageGi | quote }}
+          {{- if .Values.offlineUpgrade.runnerImage }}
+          - name: OFFLINE_UPGRADE_RUNNER_IMAGE
+            value: {{ .Values.offlineUpgrade.runnerImage | quote }}
+          {{- end }}
+          {{- if .Values.offlineUpgrade.registry }}
+          - name: OFFLINE_UPGRADE_REGISTRY
+            value: {{ .Values.offlineUpgrade.registry | quote }}
+          {{- end }}
+          {{- if .Values.offlineUpgrade.existingClaim }}
+          - name: OFFLINE_UPGRADE_PVC
+            value: {{ .Values.offlineUpgrade.existingClaim | quote }}
+          {{- end }}
+          {{- if .Values.offlineUpgrade.storageClass }}
+          - name: OFFLINE_UPGRADE_STORAGE_CLASS
+            value: {{ .Values.offlineUpgrade.storageClass | quote }}
+          {{- end }}
+          {{- end }}
           {{- if .Values.operator.env }}
 {{ toYaml .Values.operator.env | indent 10 }}
           {{- end }}

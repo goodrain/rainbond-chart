@@ -23,6 +23,18 @@ operator:
   - name: DEPLOY_VERSION
     value: helm
 
+# Persistent storage for administrator-uploaded offline update packages.
+# For API replicas on different nodes, use an existing ReadWriteMany claim.
+offlineUpgrade:
+  enabled: false
+  existingClaim: ""
+  storageClass: ""
+  storageGi: 50
+  # Optional immutable API image/index for the independent upgrade runner.
+  runnerImage: ""
+  # Optional internal registry prefix when different from the cluster default.
+  registry: ""
+
 #############################################
 # Rainbondcluster install Configuration
 #############################################
