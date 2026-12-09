@@ -52,11 +52,13 @@ def retained_values():
     }
 
 
-def render(values=None, show_only=None, release="rainbond", namespace="rbd-system"):
+def render(values=None, show_only=None, release="rainbond", namespace="rbd-system", is_upgrade=False):
     with tempfile.TemporaryDirectory(prefix="mq-retention-") as directory:
         config = pathlib.Path(directory) / "values.yaml"
         config.write_text(yaml.safe_dump(values or {}))
         command = ["helm", "template", release, str(ROOT), "--namespace", namespace, "--kubeconfig", "/dev/null", "-f", str(config)]
+        if is_upgrade:
+            command.append("--is-upgrade")
         if show_only:
             command.extend(["--show-only", show_only])
         return subprocess.run(command, text=True, capture_output=True)
@@ -102,6 +104,40 @@ class MQRetentionTest(unittest.TestCase):
         canonical = json.dumps(documents(result), sort_keys=True, separators=(",", ":"))
         self.assertEqual(hashlib.sha256(canonical.encode()).hexdigest(), DEFAULT_RENDER_SHA256)
         self.assertEqual(documents(render({"mqRetention": {"enabled": False}})), documents(result))
+
+    def test_native_helm_upgrade_without_retention_fails_for_all_template_targets(self):
+        values = {"Cluster": {"installVersion": "v6.13.0-release"}, "mqRetention": {"enabled": False}}
+        for show_only in [None, "templates/deployment.yaml", "templates/rbdcomponent_helm.yaml", "templates/rainbondcluster_helm.yaml"]:
+            with self.subTest(show_only=show_only):
+                result = render(values, show_only=show_only, is_upgrade=True)
+                self.assertNotEqual(result.returncode, 0, "native Helm upgrade could replace MQ without retention")
+                self.assertIn("mqRetention", result.stderr)
+                self.assertIn("two-phase", result.stderr)
+        self.assertNotEqual(render(is_upgrade=True).returncode, 0)
+
+    def test_native_helm_upgrade_with_controlled_retention_preserves_mq_and_four_pins(self):
+        values = retained_values()
+        result = render(values, is_upgrade=True)
+        self.assertEqual(component(result, "rbd-mq")["spec"], values["mqRetention"]["componentSpec"])
+        self.assertEqual(component(result, "rbd-mq")["metadata"], dict(values["mqRetention"]["componentMetadata"], name="rbd-mq", namespace="rbd-system"))
+        self.assertIn("MQ_RETENTION_CONFIG", env_map(operator(result)))
+        self.assertEqual(operator(result)["spec"]["strategy"], {"type": "Recreate", "rollingUpdate": None})
+        for key, name in ROLES.items():
+            self.assertEqual(component(result, name)["spec"]["image"], values["Component"][key]["image"])
+
+    def test_native_upgrade_still_requires_existing_binding_ownership_and_pins(self):
+        for field in ["componentUID", "ownership", "pin"]:
+            values = retained_values()
+            if field == "componentUID":
+                values["mqRetention"]["componentUID"] = ""
+            elif field == "ownership":
+                values["mqRetention"]["componentMetadata"]["annotations"]["meta.helm.sh/release-name"] = "other-release"
+            else:
+                values["Component"]["rbd_api"]["image"] = "registry.example.test/candidate/rbd-api:mutable"
+            with self.subTest(field=field):
+                result = render(values, is_upgrade=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("mqRetention", result.stderr)
 
     def test_optional_image_overrides_are_full_references_without_rewriting(self):
         values = {"operator": {"image": pin("operator")}, "Component": {key: {"image": pin(name)} for key, name in ROLES.items()}}
@@ -151,7 +187,7 @@ class MQRetentionTest(unittest.TestCase):
         metadata = values["mqRetention"]["componentMetadata"]
         metadata["annotations"]["meta.helm.sh/release-name"] = "installation-b"
         metadata["annotations"]["meta.helm.sh/release-namespace"] = "region-b"
-        result = render(values, release="installation-b", namespace="region-b")
+        result = render(values, release="installation-b", namespace="region-b", is_upgrade=True)
         self.assertEqual(component(result, "rbd-mq")["metadata"], dict(metadata, name="rbd-mq", namespace="region-b"))
         self.assertEqual(component(result, "rbd-mq")["spec"], values["mqRetention"]["componentSpec"])
         mismatch = render(values)
@@ -255,9 +291,9 @@ class MQRetentionTest(unittest.TestCase):
     def test_phase_one_old_cluster_version_keeps_all_candidate_pins(self):
         values = retained_values()
         values["Cluster"]["installVersion"] = "v6.12.0-release"
-        first = render(values)
+        first = render(values, is_upgrade=True)
         values["Cluster"]["installVersion"] = "candidate"
-        second = render(values)
+        second = render(values, is_upgrade=True)
         for key, name in ROLES.items():
             self.assertEqual(component(first, name)["spec"]["image"], values["Component"][key]["image"])
             self.assertEqual(component(first, name), component(second, name))
@@ -301,7 +337,7 @@ class MQRetentionTest(unittest.TestCase):
                 self.assert_rejected(values)
 
     def test_show_only_phase_one_contains_no_component_or_registry_changes(self):
-        result = render(retained_values(), "templates/deployment.yaml")
+        result = render(retained_values(), "templates/deployment.yaml", is_upgrade=True)
         self.assertEqual([obj["kind"] for obj in resources(result)], ["Deployment"])
         self.assertEqual(operator(result)["spec"]["strategy"]["type"], "Recreate")
         self.assertIn("MQ_RETENTION_CONFIG", env_map(operator(result)))

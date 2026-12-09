@@ -7,6 +7,9 @@
 {{- if not (kindIs "bool" $retention.enabled) -}}
 {{- fail "mqRetention.enabled must be a boolean" -}}
 {{- end -}}
+{{- if and .Release.IsUpgrade (not $retention.enabled) -}}
+{{- fail "Helm upgrades require mqRetention.enabled and the documented two-phase retention procedure" -}}
+{{- end -}}
 {{- range .Values.operator.env -}}
 {{- if eq .name "MQ_RETENTION_CONFIG" -}}
 {{- fail "mqRetention owns MQ_RETENTION_CONFIG; remove the duplicate operator.env entry" -}}

@@ -48,9 +48,14 @@ below use existing `RbdComponent.spec.env`, `volumes`, and `volumeMounts` fields
 they require no new Operator API or CRD fields.
 
 For an ordinary Helm upgrade, use the staged MQ-retention procedure below.
-A generic change to `Cluster.installVersion` also changes MQ and can restart its
-in-memory broker. Pin the other four component images explicitly so reconciling
-an older `installVersion` cannot restore old images after an API upgrade.
+Native Helm upgrades, including an existing release upgraded through
+`helm upgrade --install` or the Helm SDK, now refuse to render unless
+`mqRetention.enabled` is true and its controlled binding validates. This is an
+upgrade behavior change: new installations keep their original default output,
+including a new MQ. A generic change to `Cluster.installVersion` also changes MQ
+and can restart its in-memory broker. Pin the other four component images
+explicitly so reconciling an older `installVersion` cannot restore old images
+after an API upgrade.
 
 Back up the current databases, persistent data and deployment configuration
 before upgrading. Keep secrets out of values files and command output. A schema
@@ -116,8 +121,8 @@ helm lint . --kubeconfig /dev/null
 
 ## Ordinary upgrades retaining the existing MQ
 
-This is an opt-in, two-phase maintenance procedure for a compatible Operator
-that implements `MQ_RETENTION_CONFIG` schema 1. It prevents that Operator from
+Existing Helm releases require this two-phase maintenance procedure with a
+compatible Operator that implements `MQ_RETENTION_CONFIG` schema 1. It prevents that Operator from
 creating, patching, replacing or adopting the existing `rbd-mq` Deployment and
 Service. Kubernetes failures or an independent administrator can still restart
 a Pod; retention does not make the in-memory queue durable. Broker replacement
@@ -140,8 +145,8 @@ The exact input keys are:
   `Component.rbd_chaos.image`, `Component.rbd_app_ui.image`: optional complete
   references with the same default behavior; Console `enable` and `env` remain
   supported.
-- `mqRetention.enabled`: defaults to `false`. Enabling it requires all five
-  overrides above to use fully qualified immutable `@sha256` image references,
+- `mqRetention.enabled`: defaults to `false` for new installations and must be
+  `true` for a Helm upgrade. Enabling it requires all five overrides above to use fully qualified immutable `@sha256` image references,
   and requires Console to remain enabled. Use the verified multiarch index when
   appropriate. A tag alone is rejected for these target images.
 - `mqRetention.componentUID`, `deploymentUID`, `serviceUID`: the UIDs of the
@@ -199,15 +204,16 @@ Render **only** the Operator Deployment, inspect the artifact, run an actual
 server dry-run, then apply only that artifact:
 
 ```sh
-helm template rainbond "$CANDIDATE_CHART" --namespace "$VERIFIED_NAMESPACE" \
+helm template rainbond "$CANDIDATE_CHART" --namespace "$VERIFIED_NAMESPACE" --is-upgrade \
   --values "$RETENTION_VALUES" --show-only templates/deployment.yaml \
   > "$OPERATOR_ONLY_MANIFEST"
 kubectl --context "$VERIFIED_CONTEXT" apply --dry-run=server -f "$OPERATOR_ONLY_MANIFEST"
 kubectl --context "$VERIFIED_CONTEXT" apply -f "$OPERATOR_ONLY_MANIFEST"
 ```
 
-Do not run a full Helm upgrade or apply the full chart in phase 1. That would
-race the old controller against changed components. The rendered Operator uses
+Use `--is-upgrade` in both phase renderers so the preflight runs the same
+upgrade-mode validation as native Helm. Do not run a full Helm upgrade or apply
+the full chart in phase 1. That would race the old controller against changed components. The rendered Operator uses
 `Recreate` with `rollingUpdate: null`, so an old RollingUpdate strategy cannot
 leave old and new controller processes overlapping.
 
@@ -228,7 +234,7 @@ approved target cluster version. The four component overrides remain fixed
 regardless of the old or target `installVersion`:
 
 ```sh
-helm template rainbond "$CANDIDATE_CHART" --namespace "$VERIFIED_NAMESPACE" \
+helm template rainbond "$CANDIDATE_CHART" --namespace "$VERIFIED_NAMESPACE" --is-upgrade \
   --values "$RETENTION_VALUES" --set-string Cluster.installVersion="$TARGET_VERSION" \
   > "$FULL_UPGRADE_MANIFEST"
 kubectl --context "$VERIFIED_CONTEXT" apply --dry-run=server -f "$FULL_UPGRADE_MANIFEST"
