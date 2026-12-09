@@ -88,6 +88,13 @@ Cluster:
   # Component image version
   installVersion: v6.12.0-release
 
+  # Only project existing identities for an already declared custom Registry coordinator.
+  # This does not install a coordinator or create/rotate Secrets.
+  registryCoordination:
+    enabled: false
+    controlSecretName: rainbond-registry-control
+    permitSecretName: rainbond-registry-permit
+
   # Component image pull policy
   imagePullPolicy: IfNotPresent
 

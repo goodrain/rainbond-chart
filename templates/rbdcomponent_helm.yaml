@@ -8,6 +8,22 @@
 #############################################
 
 
+{{- $coordination := .Values.Cluster.registryCoordination | default dict }}
+{{- if $coordination.enabled }}
+{{- $control := required "Cluster.registryCoordination.controlSecretName is required" $coordination.controlSecretName }}
+{{- $permit := required "Cluster.registryCoordination.permitSecretName is required" $coordination.permitSecretName }}
+{{- if eq $control $permit }}
+{{- fail "Cluster.registryCoordination requires independent control and permit Secrets" }}
+{{- end }}
+{{- if not .Values.Component.rbd_app_ui.enable }}
+{{- fail "Cluster.registryCoordination requires the Console component" }}
+{{- end }}
+{{- range .Values.Component.rbd_app_ui.env }}
+{{- if or (eq .name "CLEANUP_SYSTEM_COORDINATION_FILE") (eq .name "POD_NAME") (eq .name "POD_UID") }}
+{{- fail "Cluster.registryCoordination owns CLEANUP_SYSTEM_COORDINATION_FILE, POD_NAME and POD_UID; remove duplicate Console env entries" }}
+{{- end }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 items:
 - apiVersion: rainbond.io/v1alpha1
@@ -165,7 +181,23 @@ items:
       name: rbd-api
     name: rbd-api
     namespace: {{ .Release.Namespace }}
-  spec:  
+  spec:
+{{- if $coordination.enabled }}
+    env:
+    - name: CLEANUP_REGISTRY_PERMIT_KEY_FILE
+      value: /var/run/cleanup-registry-permit/key
+    volumeMounts:
+    - name: cleanup-registry-permit
+      mountPath: /var/run/cleanup-registry-permit
+      readOnly: true
+    volumes:
+    - name: cleanup-registry-permit
+      secret:
+        secretName: {{ $coordination.permitSecretName | quote }}
+        items:
+        - key: key
+          path: key
+{{- end }}
     image: {{ .Values.Cluster.rainbondImageRepository }}/rbd-api:{{ .Values.Cluster.installVersion }}
     imagePullPolicy: {{ .Values.Cluster.imagePullPolicy }}
     replicas: {{ .Values.Cluster.replicas }}
@@ -185,8 +217,33 @@ items:
     env:
     - name: DB_TYPE
       value: mysql
+{{- if $coordination.enabled }}
+    - name: CLEANUP_SYSTEM_COORDINATION_FILE
+      value: /var/run/cleanup-system-coordination/console.json
+    - name: POD_NAME
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.name
+    - name: POD_UID
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.uid
+{{- end }}
 {{- if .Values.Component.rbd_app_ui.env }}
 {{ toYaml .Values.Component.rbd_app_ui.env | indent 4 }}
+{{- end }}
+{{- if $coordination.enabled }}
+    volumeMounts:
+    - name: cleanup-system-coordination
+      mountPath: /var/run/cleanup-system-coordination
+      readOnly: true
+    volumes:
+    - name: cleanup-system-coordination
+      secret:
+        secretName: {{ $coordination.controlSecretName | quote }}
+        items:
+        - key: console.json
+          path: console.json
 {{- end }}
     image: {{ .Values.Cluster.rainbondImageRepository }}/rainbond:{{ .Values.Cluster.installVersion }}
     imagePullPolicy: {{ .Values.Cluster.imagePullPolicy }}
