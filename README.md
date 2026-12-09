@@ -152,8 +152,13 @@ The exact input keys are:
   container. An original tag or full digest is accepted and never normalized,
   prefixed or suffixed.
 - `mqRetention.componentMetadata`: the captured nonempty map containing only
-  existing `labels`, `annotations`, `ownerReferences` and `finalizers`. Do not
-  include `uid`, `resourceVersion`, timestamps, `name` or `namespace`.
+  existing `labels`, `annotations`, `ownerReferences` and `finalizers`. Its
+  `app.kubernetes.io/managed-by` label must already equal `Helm`, and its
+  `meta.helm.sh/release-name` and `meta.helm.sh/release-namespace` annotations must
+  already match the actual Helm release name and namespace. Missing or mismatched
+  ownership blocks rendering; do not add or correct captured values to bypass
+  this check. This mode does not adopt resources or transfer release ownership.
+  Do not include `uid`, `resourceVersion`, timestamps, `name` or `namespace`.
 - `mqRetention.componentSpec`: the complete, unmodified, nonempty original
   RbdComponent `spec` map. Preserve absent fields, explicit zero/false/null,
   aliases and all nested values. Its `image` can differ from the workload image;
@@ -228,10 +233,23 @@ helm template rainbond "$CANDIDATE_CHART" --namespace "$VERIFIED_NAMESPACE" \
   > "$FULL_UPGRADE_MANIFEST"
 kubectl --context "$VERIFIED_CONTEXT" apply --dry-run=server -f "$FULL_UPGRADE_MANIFEST"
 helm upgrade rainbond "$CANDIDATE_CHART" --namespace "$VERIFIED_NAMESPACE" \
-  --values "$RETENTION_VALUES" --set-string Cluster.installVersion="$TARGET_VERSION"
+  --kube-context "$VERIFIED_CONTEXT" --values "$RETENTION_VALUES" \
+  --set-string Cluster.installVersion="$TARGET_VERSION" --dry-run=server --hide-secret \
+  > "$HELM_UPGRADE_DRY_RUN"
+helm upgrade rainbond "$CANDIDATE_CHART" --namespace "$VERIFIED_NAMESPACE" \
+  --kube-context "$VERIFIED_CONTEXT" --values "$RETENTION_VALUES" \
+  --set-string Cluster.installVersion="$TARGET_VERSION"
 ```
 
-The server dry-run must show no change to the retained MQ and no missing offline
+The native Helm dry-run must use the same existing release history, release
+name, namespace and values as the real upgrade. Helm injects or overwrites its
+managed-by label and release ownership annotations during upgrade; a bare
+`helm template` followed by a kubectl server dry-run does not simulate that step.
+The captured ownership binding above requires those values to match already,
+without metadata repair or adoption. Inspect the protected native dry-run output
+as well as the live fingerprints before applying the real upgrade.
+
+Both dry-runs must show no change to the retained MQ and no missing offline
 prerequisites. Require the original broker process/Pod UID, template/spec,
 sidecars, ownership, replica count and image ID to remain unchanged after
 reconciliation, while API, worker, chaos and Console actually run their approved

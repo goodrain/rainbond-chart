@@ -32,8 +32,8 @@ def retained_values():
             "containerName": "rbd-mq",
             "image": "legacy.example.test/team/rbd-mq:v6.12.0-release",
             "componentMetadata": {
-                "labels": {"name": "rbd-mq", "custom-label": "keep"},
-                "annotations": {"custom.example.test/retained": "original"},
+                "labels": {"name": "rbd-mq", "custom-label": "keep", "app.kubernetes.io/managed-by": "Helm"},
+                "annotations": {"custom.example.test/retained": "original", "meta.helm.sh/release-name": "rainbond", "meta.helm.sh/release-namespace": "rbd-system"},
                 "ownerReferences": [{"apiVersion": "example.test/v1", "kind": "Installation", "name": "original", "uid": "owner-live-uid", "controller": True, "blockOwnerDeletion": True}],
                 "finalizers": ["example.test/protect"],
             },
@@ -52,11 +52,11 @@ def retained_values():
     }
 
 
-def render(values=None, show_only=None):
+def render(values=None, show_only=None, release="rainbond", namespace="rbd-system"):
     with tempfile.TemporaryDirectory(prefix="mq-retention-") as directory:
         config = pathlib.Path(directory) / "values.yaml"
         config.write_text(yaml.safe_dump(values or {}))
-        command = ["helm", "template", "rainbond", str(ROOT), "--namespace", "rbd-system", "--kubeconfig", "/dev/null", "-f", str(config)]
+        command = ["helm", "template", release, str(ROOT), "--namespace", namespace, "--kubeconfig", "/dev/null", "-f", str(config)]
         if show_only:
             command.extend(["--show-only", show_only])
         return subprocess.run(command, text=True, capture_output=True)
@@ -122,6 +122,41 @@ class MQRetentionTest(unittest.TestCase):
         for image in ["registry.example.test:5443/custom/repo:original", "localhost:5000/custom/repo@sha256:" + "a" * 64]:
             values = {"operator": {"image": image}}
             self.assertEqual(operator(render(values))["spec"]["template"]["spec"]["containers"][0]["image"], image)
+
+    def test_retention_rejects_missing_or_conflicting_captured_helm_ownership(self):
+        for field in ["labels", "annotations"]:
+            with self.subTest(missing=field):
+                values = retained_values()
+                del values["mqRetention"]["componentMetadata"][field]
+                self.assert_rejected(values)
+        for field, key, wrong in [
+            ("labels", "app.kubernetes.io/managed-by", "custom-controller"),
+            ("annotations", "meta.helm.sh/release-name", "other-release"),
+            ("annotations", "meta.helm.sh/release-namespace", "other-namespace"),
+        ]:
+            for value in [None, "", wrong]:
+                with self.subTest(field=field, key=key, value=value):
+                    values = retained_values()
+                    if value is None:
+                        del values["mqRetention"]["componentMetadata"][field][key]
+                    else:
+                        values["mqRetention"]["componentMetadata"][field][key] = value
+                    result = render(values)
+                    self.assertNotEqual(result.returncode, 0, "Helm would overwrite captured ownership metadata")
+                    self.assertIn("mqRetention", result.stderr)
+                    self.assertIn("ownership", result.stderr)
+
+    def test_matching_captured_helm_ownership_uses_actual_release_and_namespace(self):
+        values = retained_values()
+        metadata = values["mqRetention"]["componentMetadata"]
+        metadata["annotations"]["meta.helm.sh/release-name"] = "installation-b"
+        metadata["annotations"]["meta.helm.sh/release-namespace"] = "region-b"
+        result = render(values, release="installation-b", namespace="region-b")
+        self.assertEqual(component(result, "rbd-mq")["metadata"], dict(metadata, name="rbd-mq", namespace="region-b"))
+        self.assertEqual(component(result, "rbd-mq")["spec"], values["mqRetention"]["componentSpec"])
+        mismatch = render(values)
+        self.assertNotEqual(mismatch.returncode, 0)
+        self.assertIn("ownership", mismatch.stderr)
 
     def test_retention_renders_exact_captured_component(self):
         values = retained_values()

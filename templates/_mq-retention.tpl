@@ -106,6 +106,13 @@
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{/* Helm upgrade sets these fields itself. Require an already matching live
+capture so preserving MQ never adopts or corrects another ownership scope. */}}
+{{- $labels := $retention.componentMetadata.labels | default dict -}}
+{{- $annotations := $retention.componentMetadata.annotations | default dict -}}
+{{- if or (ne (get $labels "app.kubernetes.io/managed-by") "Helm") (ne (get $annotations "meta.helm.sh/release-name") .Release.Name) (ne (get $annotations "meta.helm.sh/release-namespace") .Release.Namespace) -}}
+{{- fail "mqRetention requires captured Helm ownership metadata already matching this release and namespace; adoption or ownership correction is not allowed" -}}
+{{- end -}}
 {{- if not .Values.Component.rbd_app_ui.enable -}}
 {{- fail "mqRetention requires all four upgrade components, including Console" -}}
 {{- end -}}
