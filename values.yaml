@@ -19,6 +19,8 @@ serviceAccount:
 # rainbondOperator
 operator:
   name: rainbond-operator
+  # Optional complete image reference; empty preserves the repository/version default.
+  image: ""
   env:
   - name: DEPLOY_VERSION
     value: helm
@@ -34,6 +36,20 @@ offlineUpgrade:
   runnerImage: ""
   # Optional internal registry prefix when different from the cluster default.
   registry: ""
+
+# Preserve an existing MQ during an explicitly staged ordinary upgrade.
+# Capture the live component metadata/spec and resource UIDs before enabling.
+# See README.md: apply only the pinned Operator first, then verify it before
+# applying the full chart. This does not create or replace a broker.
+mqRetention:
+  enabled: false
+  componentUID: ""
+  deploymentUID: ""
+  serviceUID: ""
+  containerName: rbd-mq
+  image: ""
+  componentMetadata: {}
+  componentSpec: {}
 
 #############################################
 # Rainbondcluster install Configuration
@@ -113,5 +129,14 @@ Cluster:
 # Rainbond Component Configuration
 ############################################
 Component:
+  # Optional complete image references. Empty retains the repository/version defaults.
+  # MQ retention requires all four and operator.image to use registry-qualified @sha256 references.
+  rbd_api:
+    image: ""
+  rbd_worker:
+    image: ""
+  rbd_chaos:
+    image: ""
   rbd_app_ui:
+    image: ""
     enable: true
