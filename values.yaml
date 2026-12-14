@@ -25,18 +25,6 @@ operator:
   - name: DEPLOY_VERSION
     value: helm
 
-# Persistent storage for administrator-uploaded offline update packages.
-# For API replicas on different nodes, use an existing ReadWriteMany claim.
-offlineUpgrade:
-  enabled: false
-  existingClaim: ""
-  storageClass: ""
-  storageGi: 50
-  # Optional immutable API image/index for the independent upgrade runner.
-  runnerImage: ""
-  # Optional internal registry prefix when different from the cluster default.
-  registry: ""
-
 # Preserve an existing MQ during an explicitly staged ordinary upgrade.
 # Capture the live component metadata/spec and resource UIDs before enabling.
 # See README.md: apply only the pinned Operator first, then verify it before
