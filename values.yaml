@@ -90,7 +90,7 @@ Cluster:
   rainbondImageRepository: registry.cn-hangzhou.aliyuncs.com/goodrain
   
   # Component image version
-  installVersion: v6.13.0-release
+  installVersion: v6.13.1-release
 
   # Only project existing identities for an already declared custom Registry coordinator.
   # This does not install a coordinator or create/rotate Secrets.
